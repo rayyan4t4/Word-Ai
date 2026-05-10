@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Word AI Agent — Document Assistant</title>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-light: #eff6ff;
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --user-bubble: #2563eb;
+      --ai-bubble: #f1f5f9;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --radius: 12px;
+      --radius-sm: 8px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font-size: 13px;
+    }
+
+    /* Header */
+    .header {
+      background: var(--primary);
+      color: white;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .header-left { display: flex; align-items: center; gap: 8px; }
+    .header-icon { font-size: 18px; }
+    .header-title { font-weight: 700; font-size: 14px; letter-spacing: -0.2px; }
+    .header-sub { font-size: 11px; opacity: 0.8; }
+    .header-actions { display: flex; gap: 6px; }
+    .icon-btn {
+      background: rgba(255,255,255,0.15);
+      border: none;
+      color: white;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s;
+    }
+    .icon-btn:hover { background: rgba(255,255,255,0.25); }
+
+    /* Tab Bar */
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .tab {
+      flex: 1;
+      padding: 8px 4px;
+      text-align: center;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+      font-weight: 500;
+    }
+    .tab.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    .tab:hover:not(.active) { background: var(--surface); }
+
+    /* Panels */
+    .panel { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+    .panel.active { display: flex; }
+
+    /* Chat Panel */
+    #chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .message {
+      display: flex;
+      flex-direction: column;
+      max-width: 90%;
+    }
+    .message.user { align-self: flex-end; align-items: flex-end; }
+    .message.ai { align-self: flex-start; align-items: flex-start; }
+
+    .bubble {
+      padding: 9px 12px;
+      border-radius: var(--radius);
+      line-height: 1.5;
+      word-break: break-word;
+    }
+    .message.user .bubble {
+      background: var(--user-bubble);
+      color: white;
+      border-bottom-right-radius: 3px;
+    }
+    .message.ai .bubble {
+      background: var(--ai-bubble);
+      color: var(--text);
+      border-bottom-left-radius: 3px;
+      border: 1px solid var(--border);
+    }
+
+    .message-meta {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 3px;
+      padding: 0 2px;
+    }
+
+    /* Operations badge */
+    .ops-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #dcfce7;
+      color: #15803d;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 20px;
+      margin-top: 5px;
+      cursor: pointer;
+      border: 1px solid #bbf7d0;
+      font-weight: 500;
+      transition: background 0.15s;
+    }
+    .ops-badge:hover { background: #bbf7d0; }
+    .ops-badge.pending {
+      background: #fef9c3;
+      color: #854d0e;
+      border-color: #fde68a;
+    }
+    .ops-badge.applied {
+      background: #dcfce7;
+      color: #15803d;
+      cursor: default;
+    }
+    .ops-badge.failed {
+      background: #fee2e2;
+      color: #991b1b;
+      border-color: #fca5a5;
+    }
+
+    /* Typing indicator */
+    .typing {
+      align-self: flex-start;
+      background: var(--ai-bubble);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      border-bottom-left-radius: 3px;
+      padding: 10px 14px;
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .typing span {
+      width: 6px;
+      height: 6px;
+      background: var(--text-muted);
+      border-radius: 50%;
+      animation: bounce 1.2s infinite;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.2s; }
+    .typing span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); }
+      30% { transform: translateY(-4px); }
+    }
+
+    /* Quick Actions */
+    .quick-actions {
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+    .quick-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 4px 10px;
+      font-size: 11px;
+      cursor: pointer;
+      color: var(--text-muted);
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .quick-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-light);
+    }
+
+    /* Input Area */
+    .input-area {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      background: var(--bg);
+    }
+    .input-row {
+      display: flex;
+      gap: 6px;
+      align-items: flex-end;
+    }
+    #user-input {
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      resize: none;
+      min-height: 36px;
+      max-height: 100px;
+      line-height: 1.4;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    #user-input:focus { border-color: var(--primary); }
+    #user-input::placeholder { color: var(--text-muted); }
+
+    .send-btn {
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: var(--radius-sm);
+      width: 34px;
+      height: 34px;
+      cursor: pointer;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+    .send-btn:hover { background: var(--primary-hover); }
+    .send-btn:disabled { background: #93c5fd; cursor: not-allowed; }
+
+    /* Context row */
+    .context-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 6px;
+      align-items: center;
+    }
+    .context-toggle {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .context-toggle input { cursor: pointer; }
+
+    /* Settings Panel */
+    .settings-panel {
+      padding: 14px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .settings-section {
+      margin-bottom: 18px;
+    }
+    .settings-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+    .settings-row {
+      margin-bottom: 10px;
+    }
+    .settings-row label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+    .settings-row select,
+    .settings-row input {
+      width: 100%;
+      padding: 7px 9px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-family: inherit;
+      color: var(--text);
+      background: var(--bg);
+      outline: none;
+    }
+    .settings-row select:focus,
+    .settings-row input:focus { border-color: var(--primary); }
+
+    .provider-info {
+      background: var(--primary-light);
+      border: 1px solid #bfdbfe;
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 11px;
+      color: #1e40af;
+      margin-top: 6px;
+    }
+
+    .save-btn {
+      width: 100%;
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .save-btn:hover { background: var(--primary-hover); }
+
+    .status-msg {
+      font-size: 11px;
+      text-align: center;
+      margin-top: 6px;
+      padding: 4px 8px;
+      border-radius: 4px;
+    }
+    .status-msg.success { background: #dcfce7; color: #15803d; }
+    .status-msg.error { background: #fee2e2; color: #991b1b; }
+
+    /* Document Panel */
+    .doc-panel {
+      padding: 12px;
+      flex: 1;
+      overflow-y: auto;
+    }
+    .doc-info {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .doc-info-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .doc-stat {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 2px 0;
+    }
+    .doc-stat-val { font-weight: 600; color: var(--primary); }
+
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .action-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: center;
+    }
+    .action-card:hover {
+      border-color: var(--primary);
+      background: var(--primary-light);
+    }
+    .action-card-icon { font-size: 20px; margin-bottom: 4px; }
+    .action-card-label { font-size: 11px; font-weight: 500; color: var(--text); }
+
+    /* Welcome message */
+    .welcome {
+      text-align: center;
+      padding: 20px 16px;
+      color: var(--text-muted);
+    }
+    .welcome-icon { font-size: 36px; margin-bottom: 10px; }
+    .welcome h3 { color: var(--text); font-size: 14px; margin-bottom: 6px; }
+    .welcome p { font-size: 12px; line-height: 1.6; }
+
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 12px 0;
+    }
+
+    scrollbar-width : thin;
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-left">
+    <span class="header-icon">🤖</span>
+    <div>
+      <div class="header-title">Word AI Agent</div>
+      <div class="header-sub" id="model-label">Connecting...</div>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button class="icon-btn" onclick="clearChat()" title="Clear chat">🗑️</button>
+    <button class="icon-btn" onclick="refreshDoc()" title="Refresh document">🔄</button>
+  </div>
+</div>
+
+<!-- Tabs -->
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('chat')">💬 Chat</div>
+  <div class="tab" onclick="switchTab('doc')">📄 Document</div>
+  <div class="tab" onclick="switchTab('settings')">⚙️ Settings</div>
+</div>
+
+<!-- Chat Panel -->
+<div class="panel active" id="panel-chat">
+  <div id="chat-messages">
+    <div class="welcome">
+      <div class="welcome-icon">✨</div>
+      <h3>Welcome to Word AI Agent</h3>
+      <p>Your AI-powered writing assistant. Ask me to write, edit, reformat, or improve any part of your document — or try a quick action below.</p>
+    </div>
+  </div>
+
+  <div class="quick-actions">
+    <button class="quick-btn" onclick="quickAction('Summarize this document in 3–5 bullet points')">📝 Summarize</button>
+    <button class="quick-btn" onclick="quickAction('Fix all grammar and spelling errors in this document')">✅ Fix Grammar</button>
+    <button class="quick-btn" onclick="quickAction('Rewrite this document in a more professional tone')">💼 Improve Tone</button>
+    <button class="quick-btn" onclick="quickAction('Write a concise executive summary and place it at the top of this document')">📋 Add Summary</button>
+    <button class="quick-btn" onclick="quickAction('Create a table of contents based on the headings in this document')">📑 Table of Contents</button>
+  </div>
+
+  <div class="input-area">
+    <div class="context-row">
+      <label class="context-toggle">
+        <input type="checkbox" id="include-doc-context" checked />
+        Send document context
+      </label>
+      <label class="context-toggle" style="margin-left:8px">
+        <input type="checkbox" id="include-selection" />
+        Use selected text only
+      </label>
+    </div>
+    <div class="input-row">
+      <textarea
+        id="user-input"
+        placeholder="Ask me to write, edit, redesign, or improve your document..."
+        rows="1"
+        onkeydown="handleKey(event)"
+        oninput="autoResize(this)"
+      ></textarea>
+      <button class="send-btn" id="send-btn" onclick="sendMessage()">➤</button>
+    </div>
+  </div>
+</div>
+
+<!-- Document Panel -->
+<div class="panel" id="panel-doc">
+  <div class="doc-panel">
+    <div class="doc-info" id="doc-stats">
+      <div class="doc-info-title">Document Info</div>
+      <div class="doc-stat">
+        <span>Status</span>
+        <span class="doc-stat-val" id="doc-status">Loading...</span>
+      </div>
+      <div class="doc-stat">
+        <span>Words</span>
+        <span class="doc-stat-val" id="doc-words">-</span>
+      </div>
+      <div class="doc-stat">
+        <span>Paragraphs</span>
+        <span class="doc-stat-val" id="doc-paras">-</span>
+      </div>
+    </div>
+
+    <div class="settings-label" style="margin-top:14px">Quick Actions</div>
+    <div class="action-grid">
+      <div class="action-card" onclick="quickAction('Write a professional introduction paragraph for this document')">
+        <div class="action-card-icon">✍️</div>
+        <div class="action-card-label">Add Introduction</div>
+      </div>
+      <div class="action-card" onclick="quickAction('Write a strong conclusion section and add it to the end of this document')">
+        <div class="action-card-icon">🏁</div>
+        <div class="action-card-label">Add Conclusion</div>
+      </div>
+      <div class="action-card" onclick="quickAction('Professionally reformat this document with proper headings, spacing, and visual hierarchy')">
+        <div class="action-card-icon">🎨</div>
+        <div class="action-card-label">Format Document</div>
+      </div>
+      <div class="action-card" onclick="quickAction('Review this document and suggest improvements to its structure, clarity, and flow')">
+        <div class="action-card-icon">🔍</div>
+        <div class="action-card-label">Review & Suggest</div>
+      </div>
+      <div class="action-card" onclick="quickAction('Expand each section with additional details, examples, and supporting content')">
+        <div class="action-card-icon">📈</div>
+        <div class="action-card-label">Expand Content</div>
+      </div>
+      <div class="action-card" onclick="quickAction('Make this document more concise by removing filler words and redundant sentences')">
+        <div class="action-card-icon">✂️</div>
+        <div class="action-card-label">Make Concise</div>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <div class="settings-label">Applied Operations</div>
+    <div id="ops-history" style="font-size:12px; color:var(--text-muted)">
+      No operations applied yet.
+    </div>
+  </div>
+</div>
+
+<!-- Settings Panel -->
+<div class="panel" id="panel-settings">
+  <div class="settings-panel">
+    <div class="settings-section">
+      <div class="settings-label">🔑 API Configuration</div>
+
+      <div class="settings-row">
+        <label>Provider</label>
+        <select id="s-provider" onchange="onProviderChange()">
+          <option value="groq">Groq — Fast &amp; Free (Recommended)</option>
+          <option value="openrouter">OpenRouter — Many Free Models</option>
+          <option value="google">Google AI Studio — Gemini</option>
+        </select>
+      </div>
+
+      <div class="settings-row">
+        <label>Model</label>
+        <select id="s-model"></select>
+      </div>
+
+      <div class="settings-row">
+        <label>API Key</label>
+        <input type="password" id="s-apikey" placeholder="Paste your API key here..." />
+      </div>
+
+      <div class="provider-info" id="provider-info">
+        Select a provider to see instructions.
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-label">🎛️ Generation Settings</div>
+      <div class="settings-row">
+        <label>Creativity (0 = precise &amp; focused, 1 = creative &amp; varied)</label>
+        <input type="number" id="s-temperature" min="0" max="1" step="0.1" value="0.7" />
+      </div>
+      <div class="settings-row">
+        <label>Max Response Length (tokens)</label>
+        <input type="number" id="s-max-tokens" min="256" max="4096" step="256" value="2048" />
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <div class="settings-label">🌐 Server Settings</div>
+      <div class="settings-row">
+        <label>Backend Server URL</label>
+        <input type="text" id="s-backend-url" value="http://localhost:5000" />
+      </div>
+    </div>
+
+    <button class="save-btn" onclick="saveSettings()">💾 Save Settings</button>
+    <div id="settings-status" class="status-msg" style="display:none"></div>
+
+    <hr class="divider">
+    <div style="font-size:11px; color:var(--text-muted); text-align:center; line-height:1.8;">
+      <strong>How to get a free API key:</strong><br>
+      • <strong>Groq (recommended):</strong> Sign up at <a href="https://console.groq.com/keys" target="_blank" style="color:var(--primary)">console.groq.com</a><br>
+      • <strong>OpenRouter:</strong> Sign up at <a href="https://openrouter.ai/keys" target="_blank" style="color:var(--primary)">openrouter.ai</a><br>
+      • <strong>Google AI Studio:</strong> Sign in at <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:var(--primary)">aistudio.google.com</a>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let conversationHistory = [];
+let docContent = '';
+let isLoading = false;
+let operationsApplied = [];
+let backendUrl = 'http://localhost:5000';
+
+const PROVIDERS = {
+  groq: {
+    name: 'Groq',
+    models: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'gemma2-9b-it', 'mixtral-8x7b-32768'],
+    note: '🚀 <strong>Recommended.</strong> Fast, free inference with generous limits. Get your API key at <a href="https://console.groq.com/keys" target="_blank">console.groq.com</a>.',
+  },
+  openrouter: {
+    name: 'OpenRouter',
+    models: ['meta-llama/llama-3.1-8b-instruct:free', 'meta-llama/llama-3.2-3b-instruct:free', 'google/gemma-2-9b-it:free', 'mistralai/mistral-7b-instruct:free', 'microsoft/phi-3-mini-128k-instruct:free'],
+    note: '🌐 Access many free and paid models through one API. Get your API key at <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai</a>.',
+  },
+  google: {
+    name: 'Google AI Studio',
+    models: ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-flash-8b'],
+    note: '✨ Gemini models with a generous free tier. Get your API key at <a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com</a>.',
+  }
+};
+
+// ── Office.js Initialization ───────────────────────────────────────────────
+Office.onReady((info) => {
+  if (info.host === Office.HostType.Word) {
+    console.log('Office.js ready for Word');
+    loadSettings();
+    loadDocumentContent();
+  }
+});
+
+// ── Tab Switching ──────────────────────────────────────────────────────────
+function switchTab(tabName) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    const tabs = ['chat', 'doc', 'settings'];
+    t.classList.toggle('active', tabs[i] === tabName);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(`panel-${tabName}`).classList.add('active');
+
+  if (tabName === 'doc') updateDocStats();
+}
+
+// ── Document Operations ────────────────────────────────────────────────────
+async function loadDocumentContent() {
+  return Word.run(async (context) => {
+    const body = context.document.body;
+    body.load('text');
+    await context.sync();
+    docContent = body.text;
+    updateDocStats();
+  }).catch(err => console.error('Error loading doc:', err));
+}
+
+async function getSelectedText() {
+  return Word.run(async (context) => {
+    const selection = context.document.getSelection();
+    selection.load('text');
+    await context.sync();
+    return selection.text;
+  }).catch(() => '');
+}
+
+async function applyDocumentOperations(operations) {
+  if (!operations || operations.length === 0) return { success: false };
+
+  const RICH_OPS = new Set([
+    'format_paragraph', 'insert_divider', 'insert_styled_block',
+    'set_document_style', 'clear_document', 'delete_paragraph'
+  ]);
+
+  for (const op of operations) {
+    try {
+      if (RICH_OPS.has(op.type)) {
+        await applyRichOperation(op);
+      } else {
+        await applyOperation(op);
+      }
+    } catch (err) {
+      console.error('Operation failed:', op.type, err);
+    }
+  }
+
+  return { success: true };
+}
+
+async function applyRichOperation(op) {
+  return Word.run(async (ctx) => {
+    const body = ctx.document.body;
+
+    switch (op.type) {
+      case 'clear_document':
+        body.clear();
+        break;
+
+      case 'insert_divider': {
+        const p = body.insertParagraph('────────────────────────────────────────────', Word.InsertLocation.end);
+        p.font.color = op.color ? '#' + op.color : '#2E6DA4';
+        p.font.size = 7;
+        break;
+      }
+
+      case 'format_paragraph': {
+        if (!op.find) break;
+        const results = body.search(op.find, { matchCase: false, matchWholeWord: false });
+        results.load('items');
+        await ctx.sync();
+        for (const range of results.items) {
+          if (op.bold !== undefined) range.font.bold = op.bold;
+          if (op.italic !== undefined) range.font.italic = op.italic;
+          if (op.color) range.font.color = '#' + op.color;
+          if (op.font_size) range.font.size = op.font_size;
+          if (op.font_name) range.font.name = op.font_name;
+          if (op.alignment) {
+            const para = range.paragraphs.getFirst();
+            para.alignment = getAlignment(op.alignment);
+          }
+        }
+        break;
+      }
+
+      case 'insert_styled_block': {
+        if (op.title) {
+          const tp = body.insertParagraph('► ' + op.title, Word.InsertLocation.end);
+          tp.font.bold = true;
+          if (op.title_color) tp.font.color = '#' + op.title_color;
+        }
+        if (op.body) {
+          const bp = body.insertParagraph(op.body, Word.InsertLocation.end);
+          if (op.text_color) bp.font.color = '#' + op.text_color;
+        }
+        break;
+      }
+
+      case 'delete_paragraph': {
+        if (op.find) {
+          const results = body.search(op.find, { matchCase: false });
+          results.load('items');
+          await ctx.sync();
+          if (results.items.length > 0) {
+            results.items[0].paragraphs.getFirst().delete();
+          }
+        }
+        break;
+      }
+
+      case 'set_document_style':
+        break;
+    }
+
+    await ctx.sync();
+  });
+}
+
+async function applyOperation(op) {
+  return Word.run(async (context) => {
+    const body = context.document.body;
+
+    switch (op.type) {
+      case 'insert_paragraph': {
+        if (op.segments && op.segments.length > 0) {
+          const combined = op.segments.map(s => s.text || '').join('');
+          const para = body.insertParagraph(combined, Word.InsertLocation.end);
+          if (op.alignment) para.alignment = getAlignment(op.alignment);
+          const first = op.segments[0] || {};
+          if (first.color) para.font.color = '#' + first.color;
+          if (first.bold !== undefined) para.font.bold = first.bold;
+        } else {
+          const para = body.insertParagraph(op.text || '', Word.InsertLocation.end);
+          if (op.style) { try { para.styleBuiltIn = getWordStyle(op.style); } catch(e) {} }
+          if (op.alignment) para.alignment = getAlignment(op.alignment);
+          if (op.bold !== undefined) para.font.bold = op.bold;
+          if (op.italic !== undefined) para.font.italic = op.italic;
+          if (op.color) para.font.color = '#' + op.color;
+          if (op.font_size) para.font.size = op.font_size;
+          if (op.font_name) para.font.name = op.font_name;
+        }
+        break;
+      }
+
+      case 'insert_heading': {
+        const level = Math.max(1, Math.min(6, op.level || 1));
+        const headingStyles = {
+          1: Word.Style.heading1, 2: Word.Style.heading2,
+          3: Word.Style.heading3, 4: Word.Style.heading4,
+        };
+        const para = body.insertParagraph(op.text || '', Word.InsertLocation.end);
+        try { para.styleBuiltIn = headingStyles[level] || Word.Style.heading1; } catch(e) {}
+        if (op.alignment) para.alignment = getAlignment(op.alignment);
+        if (op.color) para.font.color = '#' + op.color;
+        if (op.font_size) para.font.size = op.font_size;
+        if (op.bold !== undefined) para.font.bold = op.bold;
+        break;
+      }
+
+      case 'replace_text': {
+        const results = body.search(op.find || '', { matchCase: false });
+        results.load('items');
+        await context.sync();
+        for (const range of results.items) {
+          range.insertText(op.replace || '', Word.InsertLocation.replace);
+        }
+        break;
+      }
+
+      case 'insert_table': {
+        const headers = op.headers || [];
+        const rows = op.rows || [];
+        const totalRows = (headers.length > 0 ? 1 : 0) + rows.length;
+        const totalCols = headers.length || (rows[0] ? rows[0].length : 1);
+        if (totalRows > 0 && totalCols > 0) {
+          const table = body.insertTable(totalRows, totalCols, Word.InsertLocation.end, []);
+          let rowIdx = 0;
+          if (headers.length > 0) {
+            const hRow = table.getRow(0);
+            for (let c = 0; c < headers.length; c++) {
+              const cell = hRow.cells.getItem(c);
+              cell.body.insertParagraph(headers[c], Word.InsertLocation.replace);
+              if (op.header_color) cell.shadingColor = '#' + op.header_color;
+              cell.body.paragraphs.getFirst().font.bold = true;
+            }
+            rowIdx = 1;
+          }
+          for (let r = 0; r < rows.length; r++) {
+            const tableRow = table.getRow(rowIdx + r);
+            for (let c = 0; c < rows[r].length; c++) {
+              tableRow.cells.getItem(c).body.insertParagraph(String(rows[r][c]), Word.InsertLocation.replace);
+            }
+          }
+        }
+        break;
+      }
+
+      case 'insert_list': {
+        const items = op.items || [];
+        const listType = op.list_type || 'bullet';
+        for (const item of items) {
+          const para = body.insertParagraph(item, Word.InsertLocation.end);
+          try {
+            para.styleBuiltIn = listType === 'bullet' ? Word.Style.listBullet : Word.Style.listNumber;
+          } catch(e) {}
+          if (op.color) para.font.color = '#' + op.color;
+          if (op.font_size) para.font.size = op.font_size;
+        }
+        break;
+      }
+
+      case 'insert_page_break':
+        body.insertBreak(Word.BreakType.page, Word.InsertLocation.end);
+        break;
+
+      case 'format_text': {
+        if (op.find) {
+          const results = body.search(op.find, { matchCase: false });
+          results.load('items');
+          await context.sync();
+          for (const range of results.items) {
+            if (op.bold !== undefined) range.font.bold = op.bold;
+            if (op.italic !== undefined) range.font.italic = op.italic;
+            if (op.underline !== undefined) range.font.underline = op.underline ? Word.UnderlineType.single : Word.UnderlineType.none;
+            if (op.color) range.font.color = '#' + op.color;
+            if (op.font_size) range.font.size = op.font_size;
+            if (op.font_name) range.font.name = op.font_name;
+          }
+        }
+        break;
+      }
+    }
+
+    await context.sync();
+  });
+}
+
+
+function getAlignment(align) {
+  const map = {
+    center: Word.Alignment.centered,
+    right: Word.Alignment.right,
+    justify: Word.Alignment.justified,
+    left: Word.Alignment.left,
+  };
+  return map[align?.toLowerCase()] || Word.Alignment.left;
+}
+
+function getWordStyle(style) {
+  const map = {
+    'Normal': Word.Style.normal,
+    'Heading 1': Word.Style.heading1,
+    'Heading 2': Word.Style.heading2,
+    'Heading 3': Word.Style.heading3,
+  };
+  return map[style] || Word.Style.normal;
+}
+
+// ── Chat Logic ─────────────────────────────────────────────────────────────
+async function sendMessage() {
+  const input = document.getElementById('user-input');
+  const msg = input.value.trim();
+  if (!msg || isLoading) return;
+
+  const includeDoc = document.getElementById('include-doc-context').checked;
+  const includeSelection = document.getElementById('include-selection').checked;
+
+  input.value = '';
+  autoResize(input);
+
+  setLoading(true);
+  appendMessage('user', msg);
+  showTyping();
+
+  // Refresh doc content
+  if (includeDoc) await loadDocumentContent();
+
+  let selectedText = '';
+  if (includeSelection) {
+    selectedText = await getSelectedText();
+  }
+
+  try {
+    const res = await fetch(`${backendUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: msg,
+        doc_content: includeDoc ? docContent : '',
+        selected_text: selectedText,
+        history: conversationHistory,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || `Server error: ${res.status}`);
+    }
+
+    const data = await res.json();
+    hideTyping();
+
+    // Add to history
+    conversationHistory.push({ role: 'user', content: msg });
+    conversationHistory.push({ role: 'assistant', content: data.raw_message || data.message });
+
+    // Keep history manageable
+    if (conversationHistory.length > 40) {
+      conversationHistory = conversationHistory.slice(-40);
+    }
+
+    // Show AI message
+    const msgEl = appendMessage('ai', data.message);
+
+    // Handle operations
+    if (data.has_operations && data.operations.length > 0) {
+      const badge = document.createElement('div');
+      badge.className = 'ops-badge pending';
+      badge.innerHTML = `⚡ ${data.operations.length} change(s) ready — Click to apply`;
+      badge.onclick = async () => {
+        badge.innerHTML = '⏳ Applying changes...';
+        badge.className = 'ops-badge';
+        try {
+          await applyDocumentOperations(data.operations);
+          badge.className = 'ops-badge applied';
+          badge.innerHTML = `✅ ${data.operations.length} change(s) applied!`;
+          badge.onclick = null;
+          logOperations(data.operations);
+          await loadDocumentContent();
+        } catch (e) {
+          badge.className = 'ops-badge failed';
+          badge.innerHTML = `❌ Failed: ${e.message}`;
+        }
+      };
+      msgEl.appendChild(badge);
+    }
+
+  } catch (err) {
+    hideTyping();
+    appendMessage('ai', `❌ **Error:** ${err.message}\n\nPlease check:\n• The backend server is running at \`${backendUrl}\`\n• Your API key is saved in the Settings panel\n• Your internet connection is active`);
+  }
+
+  setLoading(false);
+}
+
+function appendMessage(role, text) {
+  const container = document.getElementById('chat-messages');
+
+  // Remove welcome message if present
+  const welcome = container.querySelector('.welcome');
+  if (welcome) welcome.remove();
+
+  const msgDiv = document.createElement('div');
+  msgDiv.className = `message ${role}`;
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = formatText(text);
+  msgDiv.appendChild(bubble);
+
+  const meta = document.createElement('div');
+  meta.className = 'message-meta';
+  meta.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  msgDiv.appendChild(meta);
+
+  container.appendChild(msgDiv);
+  container.scrollTop = container.scrollHeight;
+  return msgDiv;
+}
+
+function formatText(text) {
+  return text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/`(.*?)`/g, '<code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;font-size:11px">$1</code>')
+    .replace(/\n/g, '<br>');
+}
+
+let typingEl = null;
+function showTyping() {
+  const container = document.getElementById('chat-messages');
+  typingEl = document.createElement('div');
+  typingEl.className = 'typing';
+  typingEl.innerHTML = '<span></span><span></span><span></span>';
+  container.appendChild(typingEl);
+  container.scrollTop = container.scrollHeight;
+}
+function hideTyping() {
+  if (typingEl) { typingEl.remove(); typingEl = null; }
+}
+
+function setLoading(state) {
+  isLoading = state;
+  document.getElementById('send-btn').disabled = state;
+  document.getElementById('user-input').disabled = state;
+}
+
+function quickAction(prompt) {
+  switchTab('chat');
+  document.getElementById('user-input').value = prompt;
+  sendMessage();
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 100) + 'px';
+}
+
+function clearChat() {
+  conversationHistory = [];
+  const container = document.getElementById('chat-messages');
+  container.innerHTML = `
+    <div class="welcome">
+      <div class="welcome-icon">✨</div>
+      <h3>Conversation Cleared</h3>
+      <p>Ready for a fresh start. Ask me anything about your document.</p>
+    </div>`;
+}
+
+async function refreshDoc() {
+  await loadDocumentContent();
+  const btn = document.querySelector('[onclick="refreshDoc()"]');
+  btn.textContent = '✅';
+  setTimeout(() => btn.textContent = '🔄', 1000);
+}
+
+// ── Document Stats ─────────────────────────────────────────────────────────
+function updateDocStats() {
+  const words = docContent.split(/\s+/).filter(w => w.length > 0).length;
+  const paras = docContent.split('\n').filter(l => l.trim().length > 0).length;
+  document.getElementById('doc-status').textContent = '✅ Loaded';
+  document.getElementById('doc-words').textContent = words.toLocaleString();
+  document.getElementById('doc-paras').textContent = paras;
+}
+
+function logOperations(ops) {
+  const el = document.getElementById('ops-history');
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const entries = ops.map(op => `• ${op.type}`).join(', ');
+  if (el.textContent === 'No operations applied yet.') el.innerHTML = '';
+  el.innerHTML += `<div style="padding:3px 0; border-bottom:1px solid var(--border)">
+    <span style="color:var(--text-muted)">${time}</span> — ${entries}
+  </div>`;
+}
+
+// ── Settings ───────────────────────────────────────────────────────────────
+function onProviderChange() {
+  const provider = document.getElementById('s-provider').value;
+  const info = PROVIDERS[provider];
+  if (!info) return;
+
+  const modelSelect = document.getElementById('s-model');
+  modelSelect.innerHTML = info.models.map(m => `<option value="${m}">${m}</option>`).join('');
+  document.getElementById('provider-info').innerHTML = info.note;
+}
+
+async function loadSettings() {
+  try {
+    const res = await fetch(`${backendUrl}/api/config`);
+    const cfg = await res.json();
+
+    document.getElementById('s-provider').value = cfg.provider || 'groq';
+    onProviderChange();
+
+    if (cfg.model) document.getElementById('s-model').value = cfg.model;
+    document.getElementById('model-label').textContent = cfg.model || 'Not configured';
+
+    if (res.ok) {
+      document.getElementById('settings-status').style.display = 'none';
+    }
+  } catch (e) {
+    document.getElementById('model-label').textContent = '⚠️ Server offline';
+  }
+}
+
+async function saveSettings() {
+  const provider = document.getElementById('s-provider').value;
+  const model = document.getElementById('s-model').value;
+  const apiKey = document.getElementById('s-apikey').value;
+  const temperature = parseFloat(document.getElementById('s-temperature').value);
+  const maxTokens = parseInt(document.getElementById('s-max-tokens').value);
+  backendUrl = document.getElementById('s-backend-url').value.trim();
+
+  const statusEl = document.getElementById('settings-status');
+
+  try {
+    const res = await fetch(`${backendUrl}/api/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, model, api_key: apiKey, temperature, max_tokens: maxTokens }),
+    });
+
+    if (res.ok) {
+      document.getElementById('model-label').textContent = model;
+      statusEl.textContent = '✅ Settings saved successfully!';
+      statusEl.className = 'status-msg success';
+      statusEl.style.display = 'block';
+      setTimeout(() => statusEl.style.display = 'none', 3000);
+    } else {
+      throw new Error('Failed to save');
+    }
+  } catch (e) {
+    statusEl.textContent = `❌ Could not save settings: ${e.message}. Is the backend server running?`;
+    statusEl.className = 'status-msg error';
+    statusEl.style.display = 'block';
+  }
+}
+
+// Initialize provider info
+onProviderChange();
+</script>
+</body>
+</html>
